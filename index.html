@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="TurfWar">
+  <meta name="theme-color" content="#0a0a0f">
+  <title>TurfWar</title>
+
+  <!-- Leaflet CSS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Orbitron:wght@400;700;900&display=swap');
+
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --border: #1e1e2e;
+      --accent: #00ff88;
+      --accent2: #ff0055;
+      --accent3: #0088ff;
+      --text: #e0e0f0;
+      --text-dim: #555570;
+      --glow: 0 0 20px rgba(0,255,136,0.4);
+      --glow2: 0 0 20px rgba(255,0,85,0.4);
+    }
+
+    * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── MAP ── */
+    #map {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      background: #0a0a0f;
+    }
+
+    /* Force dark Leaflet controls */
+    .leaflet-control-zoom a {
+      background: var(--surface) !important;
+      color: var(--accent) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-control-attribution {
+      background: rgba(10,10,15,0.7) !important;
+      color: var(--text-dim) !important;
+      font-size: 8px !important;
+    }
+    .leaflet-control-attribution a { color: var(--text-dim) !important; }
+
+    /* ── HEADER ── */
+    #header {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 1000;
+      padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
+      background: linear-gradient(to bottom, rgba(10,10,15,0.97) 80%, transparent);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    #logo {
+      font-family: 'Orbitron', sans-serif;
+      font-weight: 900;
+      font-size: 20px;
+      letter-spacing: 4px;
+      color: var(--accent);
+      text-shadow: var(--glow);
+      flex-shrink: 0;
+    }
+
+    #score-display {
+      display: flex;
+      gap: 16px;
+      align-items: center;
+    }
+
+    .stat-block { text-align: right; }
+    .stat-label { font-size: 8px; letter-spacing: 2px; color: var(--text-dim); text-transform: uppercase; }
+    .stat-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 16px; font-weight: 700;
+      color: var(--accent);
+      text-shadow: var(--glow);
+    }
+
+    /* ── GPS BAR ── */
+    #gps-bar {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 52px);
+      left: 0; right: 0;
+      z-index: 1001;
+      height: 2px;
+      background: var(--border);
+    }
+    #gps-fill {
+      height: 100%;
+      background: var(--accent);
+      width: 0%;
+      transition: width 0.5s;
+      box-shadow: var(--glow);
+    }
+
+    /* ── BOTTOM BAR ── */
+    #bottom-bar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      z-index: 1000;
+      padding: 12px 16px calc(env(safe-area-inset-bottom, 0px) + 14px);
+      background: linear-gradient(to top, rgba(10,10,15,0.97) 80%, transparent);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #status-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-dim);
+      letter-spacing: 1px;
+    }
+
+    #status-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--text-dim); flex-shrink: 0;
+      transition: all 0.3s;
+    }
+    #status-dot.tracking { background: var(--accent); box-shadow: var(--glow); animation: pulse 1.5s infinite; }
+    #status-dot.closing  { background: #ffaa00; box-shadow: 0 0 20px rgba(255,170,0,0.5); animation: pulse 0.5s infinite; }
+    #status-dot.error    { background: var(--accent2); box-shadow: var(--glow2); }
+
+    @keyframes pulse {
+      0%,100% { opacity:1; transform:scale(1); }
+      50%      { opacity:0.5; transform:scale(1.4); }
+    }
+
+    #controls { display: flex; gap: 10px; }
+
+    .btn {
+      flex: 1; height: 50px;
+      border: none; border-radius: 4px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 12px; font-weight: 700;
+      letter-spacing: 2px; cursor: pointer;
+      transition: all 0.15s;
+      -webkit-appearance: none;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary  { background: var(--accent); color: var(--bg); box-shadow: var(--glow); }
+    .btn-danger   { background: transparent; color: var(--accent2); border: 1px solid var(--accent2); box-shadow: var(--glow2); }
+    .btn-secondary{ background: transparent; color: var(--text-dim); border: 1px solid var(--border); }
+    .btn:disabled { opacity: 0.3; pointer-events: none; }
+
+    /* ── CLOSE HINT ── */
+    #close-hint {
+      position: fixed;
+      bottom: 130px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 1001;
+      background: rgba(255,170,0,0.12);
+      border: 1px solid #ffaa00;
+      border-radius: 20px;
+      padding: 6px 18px;
+      font-size: 11px; color: #ffaa00;
+      letter-spacing: 1px;
+      pointer-events: none;
+      display: none;
+      white-space: nowrap;
+      animation: pulse 1s infinite;
+    }
+
+    /* ── TRAIL COUNTER ── */
+    #trail-counter {
+      position: fixed;
+      top: calc(env(safe-area-inset-top, 0px) + 58px);
+      left: 50%; transform: translateX(-50%);
+      z-index: 1001;
+      background: rgba(10,10,15,0.85);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 4px 16px;
+      font-size: 10px; color: var(--text-dim);
+      letter-spacing: 1px;
+      pointer-events: none;
+      display: none;
+      white-space: nowrap;
+    }
+
+    /* ── TOAST ── */
+    #toast {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%,-50%) scale(0.8);
+      z-index: 2000;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 22px 32px;
+      text-align: center;
+      opacity: 0; pointer-events: none;
+      transition: all 0.35s cubic-bezier(0.34,1.56,0.64,1);
+      min-width: 220px;
+    }
+    #toast.show { opacity:1; transform:translate(-50%,-50%) scale(1); }
+    #toast-pts  { font-family:'Orbitron',sans-serif; font-size:32px; font-weight:900; color:var(--accent); text-shadow:var(--glow); }
+    #toast-sub  { font-size:11px; color:var(--text-dim); letter-spacing:1px; margin-top:4px; }
+
+    /* ── LEADERBOARD ── */
+    #leaderboard {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      width: min(320px, 100vw);
+      background: rgba(10,10,15,0.98);
+      border-left: 1px solid var(--border);
+      z-index: 1500;
+      transform: translateX(100%);
+      transition: transform 0.35s cubic-bezier(0.4,0,0.2,1);
+      display: flex; flex-direction: column;
+      padding: calc(env(safe-area-inset-top,0px) + 60px) 0 calc(env(safe-area-inset-bottom,0px) + 90px);
+    }
+    #leaderboard.open { transform: translateX(0); }
+
+    #lb-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    #lb-title { font-family:'Orbitron',sans-serif; font-size:13px; font-weight:700; letter-spacing:3px; color:var(--accent); }
+    #lb-total { font-family:'Orbitron',sans-serif; font-size:11px; color:var(--text-dim); }
+
+    #lb-list { overflow-y:auto; flex:1; padding: 8px 0; }
+
+    .lb-entry {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 20px;
+      border-bottom: 1px solid rgba(30,30,46,0.4);
+    }
+    .lb-rank  { font-family:'Orbitron',sans-serif; font-size:10px; color:var(--text-dim); width:18px; text-align:center; }
+    .lb-swatch{ width:12px; height:12px; border-radius:3px; flex-shrink:0; }
+    .lb-info  { flex:1; min-width:0; }
+    .lb-name  { font-size:11px; font-weight:700; color:var(--text); }
+    .lb-date  { font-size:9px; color:var(--text-dim); margin-top:2px; }
+    .lb-pts   { font-family:'Orbitron',sans-serif; font-size:13px; font-weight:700; color:var(--accent); }
+
+    /* ── COLOR PICKER ── */
+    #color-picker {
+      position: fixed;
+      top: calc(env(safe-area-inset-top,0px) + 58px);
+      right: 16px;
+      z-index: 1001;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .cp-dot {
+      width: 22px; height: 22px; border-radius: 50%;
+      cursor: pointer; border: 2px solid transparent;
+      transition: all 0.2s;
+    }
+    .cp-dot.active { border-color: white; transform: scale(1.2); }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<div id="header">
+  <div id="logo">TURF</div>
+  <div id="score-display">
+    <div class="stat-block">
+      <div class="stat-label">Punkte</div>
+      <div class="stat-value" id="score-val">0</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label">Gebiet</div>
+      <div class="stat-value" id="area-val">0m²</div>
+    </div>
+    <button class="btn btn-secondary"
+      style="width:42px;height:36px;flex:none;font-size:16px;border-radius:8px;padding:0"
+      onclick="toggleLB()">▤</button>
+  </div>
+</div>
+
+<!-- GPS accuracy bar -->
+<div id="gps-bar"><div id="gps-fill"></div></div>
+
+<!-- Map -->
+<div id="map"></div>
+
+<!-- Color picker -->
+<div id="color-picker"></div>
+
+<!-- Trail counter -->
+<div id="trail-counter">● <span id="pt-count">0</span> GPS-PUNKTE</div>
+
+<!-- Close hint -->
+<div id="close-hint">↩ KREIS SCHLIESSEN</div>
+
+<!-- Toast -->
+<div id="toast">
+  <div id="toast-pts">+0</div>
+  <div id="toast-sub">GEBIET EINGENOMMEN</div>
+</div>
+
+<!-- Leaderboard -->
+<div id="leaderboard">
+  <div id="lb-header">
+    <div id="lb-title">RANGLISTE</div>
+    <div id="lb-total"></div>
+  </div>
+  <div id="lb-list"></div>
+</div>
+
+<!-- Bottom Bar -->
+<div id="bottom-bar">
+  <div id="status-line">
+    <div id="status-dot"></div>
+    <span id="status-text">GPS wird gesucht…</span>
+  </div>
+  <div id="controls">
+    <button class="btn btn-primary"  id="btn-start"  onclick="startRound()" disabled>START</button>
+    <button class="btn btn-danger"   id="btn-cancel" onclick="cancelRound()" style="display:none">ABBRUCH</button>
+    <button class="btn btn-secondary"id="btn-lb"     onclick="toggleLB()"   style="display:none">BESTENLISTE</button>
+  </div>
+</div>
+
+<!-- Leaflet JS -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// CONSTANTS & STATE
+// ═══════════════════════════════════════════════════════
+
+const PLAYER_COLORS = [
+  { fill: '#00ff88', stroke: '#00cc66', name: 'GRÜN'   },
+  { fill: '#ff0055', stroke: '#cc0044', name: 'ROT'    },
+  { fill: '#0099ff', stroke: '#0066cc', name: 'BLAU'   },
+  { fill: '#ffaa00', stroke: '#cc8800', name: 'GOLD'   },
+  { fill: '#cc00ff', stroke: '#9900cc', name: 'LILA'   },
+  { fill: '#ff6600', stroke: '#cc4400', name: 'ORANGE' },
+];
+
+const CLOSE_DIST  = 18;   // m – snap distance to close loop
+const MIN_PTS     = 6;    // minimum trail points
+const SAMPLE_DIST = 4;    // m – min distance between samples
+const DB_NAME     = 'turfwar_v2';
+const DB_VER      = 1;
+
+let map, watchId, db;
+let tracking      = false;
+let trailCoords   = [];   // [{lat,lng}]
+let lastPos       = null;
+let colorIndex    = 0;
+let totalScore    = 0;
+let territories   = [];
+let trailLayer    = null;
+let startCircle   = null;
+let playerMarker  = null;
+let lbOpen        = false;
+let gpsReady      = false;
+
+const $  = id => document.getElementById(id);
+const pc = () => PLAYER_COLORS[colorIndex];
+
+// ═══════════════════════════════════════════════════════
+// INDEXEDDB
+// ═══════════════════════════════════════════════════════
+
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains('territories'))
+        d.createObjectStore('territories', { keyPath: 'id', autoIncrement: true });
+      if (!d.objectStoreNames.contains('settings'))
+        d.createObjectStore('settings', { keyPath: 'key' });
+    };
+    r.onsuccess = e => res(e.target.result);
+    r.onerror   = e => rej(e);
+  });
+}
+
+const dbSet = (store, obj) => new Promise(res => {
+  const tx = db.transaction(store, 'readwrite');
+  tx.objectStore(store).put(obj);
+  tx.oncomplete = res;
+});
+
+const dbGetAll = store => new Promise(res => {
+  const tx = db.transaction(store, 'readonly');
+  const r  = tx.objectStore(store).getAll();
+  r.onsuccess = e => res(e.target.result);
+});
+
+const dbGet = (store, key) => new Promise(res => {
+  const tx = db.transaction(store, 'readonly');
+  const r  = tx.objectStore(store).get(key);
+  r.onsuccess = e => res(e.target.result?.value ?? null);
+});
+
+// ═══════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════
+
+async function init() {
+  db = await openDB();
+
+  const ci = await dbGet('settings', 'colorIndex');
+  if (ci !== null) colorIndex = ci % PLAYER_COLORS.length;
+
+  const sc = await dbGet('settings', 'totalScore');
+  if (sc !== null) totalScore = sc;
+
+  buildColorPicker();
+  updateScoreDisplay();
+
+  // Init Leaflet map
+  map = L.map('map', {
+    zoomControl: true,
+    attributionControl: true,
+    tap: true,
+  }).setView([48.1374, 11.5755], 17);
+
+  // Dark OpenStreetMap tile layer (CartoDB Dark Matter)
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OSM</a> © <a href="https://carto.com/">CARTO</a>',
+    subdomains: 'abcd',
+    maxZoom: 20,
+  }).addTo(map);
+
+  // Player marker
+  playerMarker = L.circleMarker([48.1374, 11.5755], playerMarkerStyle()).addTo(map);
+
+  // Restore saved territories
+  territories = await dbGetAll('territories');
+  territories.forEach(drawTerritory);
+  updateLeaderboard();
+
+  startGPS();
+}
+
+// ═══════════════════════════════════════════════════════
+// GPS
+// ═══════════════════════════════════════════════════════
+
+function startGPS() {
+  if (!navigator.geolocation) {
+    setStatus('GPS nicht verfügbar', 'error'); return;
+  }
+  watchId = navigator.geolocation.watchPosition(onGPS, onGPSError, {
+    enableHighAccuracy: true,
+    maximumAge: 0,
+    timeout: 15000,
+  });
+}
+
+function onGPS(pos) {
+  const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+
+  // accuracy bar: 100% = 3m, 0% = 35m+
+  const pct = Math.max(0, Math.min(100, 100 - (accuracy - 3) * 3));
+  $('gps-fill').style.width = pct + '%';
+
+  if (!gpsReady) {
+    gpsReady = true;
+    map.setView([lat, lng], 18);
+    $('btn-start').disabled = false;
+    setStatus('GPS bereit — starte eine Runde!', 'tracking');
+  }
+
+  playerMarker.setLatLng([lat, lng]);
+
+  if (tracking) handleTrailUpdate(lat, lng);
+}
+
+function onGPSError(e) {
+  setStatus('GPS Fehler: ' + e.message, 'error');
+}
+
+// ═══════════════════════════════════════════════════════
+// GAME LOGIC
+// ═══════════════════════════════════════════════════════
+
+function startRound() {
+  if (!gpsReady) return;
+  tracking    = true;
+  trailCoords = [];
+  lastPos     = null;
+
+  // clean up
+  if (trailLayer)  { map.removeLayer(trailLayer);  trailLayer  = null; }
+  if (startCircle) { map.removeLayer(startCircle); startCircle = null; }
+
+  const latlng = playerMarker.getLatLng();
+
+  // start circle
+  startCircle = L.circle(latlng, {
+    radius: CLOSE_DIST,
+    color: pc().fill,
+    fillColor: pc().fill,
+    fillOpacity: 0.12,
+    weight: 2,
+    dashArray: '5 4',
+  }).addTo(map);
+
+  // trail polyline
+  trailLayer = L.polyline([], {
+    color: pc().fill,
+    weight: 4,
+    opacity: 0.9,
+    lineJoin: 'round',
+    lineCap: 'round',
+  }).addTo(map);
+
+  addPoint(latlng.lat, latlng.lng);
+
+  $('btn-start').style.display = 'none';
+  $('btn-cancel').style.display = 'flex';
+  $('trail-counter').style.display = 'flex';
+  setStatus('Lauf einen Block ab und komm zurück!', 'tracking');
+}
+
+function cancelRound() {
+  tracking    = false;
+  trailCoords = [];
+  if (trailLayer)  { map.removeLayer(trailLayer);  trailLayer  = null; }
+  if (startCircle) { map.removeLayer(startCircle); startCircle = null; }
+  $('btn-start').style.display  = 'flex';
+  $('btn-cancel').style.display = 'none';
+  $('trail-counter').style.display = 'none';
+  $('close-hint').style.display    = 'none';
+  setStatus('Runde abgebrochen.', 'tracking');
+}
+
+function handleTrailUpdate(lat, lng) {
+  if (!lastPos) {
+    addPoint(lat, lng);
+    lastPos = { lat, lng };
+    return;
+  }
+
+  const d = haversine(lastPos.lat, lastPos.lng, lat, lng);
+  if (d < SAMPLE_DIST) return;
+
+  addPoint(lat, lng);
+  lastPos = { lat, lng };
+  $('pt-count').textContent = trailCoords.length;
+
+  if (trailCoords.length >= MIN_PTS) {
+    const start = trailCoords[0];
+    const dStart = haversine(lat, lng, start.lat, start.lng);
+    const hint = $('close-hint');
+
+    if (dStart < CLOSE_DIST * 3.5) {
+      hint.style.display = 'block';
+      setStatus(`Startpunkt: ${Math.round(dStart)}m — komm zurück!`, 'closing');
+    } else {
+      hint.style.display = 'none';
+      setStatus(`${trailCoords.length} Punkte aufgezeichnet`, 'tracking');
+    }
+
+    if (dStart < CLOSE_DIST) closeLoop();
+  }
+}
+
+function addPoint(lat, lng) {
+  trailCoords.push({ lat, lng });
+  if (trailLayer) trailLayer.addLatLng([lat, lng]);
+}
+
+async function closeLoop() {
+  if (trailCoords.length < MIN_PTS) return;
+  tracking = false;
+
+  $('close-hint').style.display = 'none';
+
+  const areaSqM = computeArea(trailCoords);
+  const points  = Math.max(1, Math.round(areaSqM / 10));
+
+  const territory = {
+    coords:      trailCoords.map(c => [c.lat, c.lng]),
+    colorFill:   pc().fill,
+    colorStroke: pc().stroke,
+    colorName:   pc().name,
+    area:        Math.round(areaSqM),
+    points,
+    date:        new Date().toISOString(),
+  };
+
+  await dbSet('territories', territory);
+  territories.push(territory);
+  drawTerritory(territory);
+
+  totalScore += points;
+  await dbSet('settings', { key: 'totalScore', value: totalScore });
+
+  // next color
+  colorIndex = (colorIndex + 1) % PLAYER_COLORS.length;
+  await dbSet('settings', { key: 'colorIndex', value: colorIndex });
+  updatePlayerMarker();
+  updateColorPicker();
+
+  // cleanup trail
+  if (trailLayer)  { map.removeLayer(trailLayer);  trailLayer  = null; }
+  if (startCircle) { map.removeLayer(startCircle); startCircle = null; }
+
+  $('btn-start').style.display  = 'flex';
+  $('btn-cancel').style.display = 'none';
+  $('trail-counter').style.display = 'none';
+
+  updateScoreDisplay();
+  updateLeaderboard();
+  showToast(points, territory.area);
+  setStatus(`+${points} Punkte! Fläche: ${territory.area}m²`, 'tracking');
+}
+
+// ═══════════════════════════════════════════════════════
+// DRAWING
+// ═══════════════════════════════════════════════════════
+
+function drawTerritory(t) {
+  const poly = L.polygon(t.coords, {
+    color:       t.colorStroke,
+    fillColor:   t.colorFill,
+    weight:      2,
+    fillOpacity: 0,
+    opacity:     1,
+  }).addTo(map);
+
+  poly.bindTooltip(`${t.points} PTS · ${t.area}m²`, { sticky: true, className: 'turf-tip' });
+  poly.on('click', () => showToast(t.points, t.area, t.colorName));
+
+  // animate fill
+  let op = 0;
+  const anim = setInterval(() => {
+    op = Math.min(0.28, op + 0.02);
+    poly.setStyle({ fillOpacity: op });
+    if (op >= 0.28) clearInterval(anim);
+  }, 25);
+}
+
+// ═══════════════════════════════════════════════════════
+// UI
+// ═══════════════════════════════════════════════════════
+
+function setStatus(text, type) {
+  $('status-text').textContent = text;
+  const dot = $('status-dot');
+  dot.className = type || '';
+}
+
+function updateScoreDisplay() {
+  $('score-val').textContent = totalScore;
+  const totalArea = territories.reduce((s, t) => s + (t.area || 0), 0);
+  $('area-val').textContent = totalArea >= 10000
+    ? (totalArea / 10000).toFixed(1) + 'ha'
+    : totalArea + 'm²';
+}
+
+function showToast(pts, area, colorName) {
+  $('toast-pts').textContent = '+' + pts + ' PTS';
+  $('toast-sub').textContent = (area || '') + 'm² EINGENOMMEN' + (colorName ? ' · ' + colorName : '');
+  const t = $('toast');
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+function toggleLB() {
+  lbOpen = !lbOpen;
+  $('leaderboard').classList.toggle('open', lbOpen);
+}
+
+function updateLeaderboard() {
+  const sorted = [...territories].sort((a, b) => b.points - a.points);
+  const list   = $('lb-list');
+  $('lb-total').textContent = totalScore + ' PTS';
+
+  if (!sorted.length) {
+    list.innerHTML = '<div style="padding:24px 20px;font-size:11px;color:var(--text-dim);line-height:1.7">Noch keine Gebiete.<br>Lauf einen Block ab und schließ den Kreis!</div>';
+    return;
+  }
+
+  list.innerHTML = sorted.slice(0, 50).map((t, i) => {
+    const d  = new Date(t.date);
+    const ds = d.toLocaleDateString('de-DE', { day:'2-digit', month:'2-digit', year:'2-digit', hour:'2-digit', minute:'2-digit' });
+    return `
+      <div class="lb-entry">
+        <div class="lb-rank">${i + 1}</div>
+        <div class="lb-swatch" style="background:${t.colorFill}"></div>
+        <div class="lb-info">
+          <div class="lb-name">${t.area}m²</div>
+          <div class="lb-date">${ds} · ${t.colorName}</div>
+        </div>
+        <div class="lb-pts">${t.points}</div>
+      </div>`;
+  }).join('');
+}
+
+// Color picker
+function buildColorPicker() {
+  const cp = $('color-picker');
+  cp.innerHTML = PLAYER_COLORS.map((c, i) => `
+    <div class="cp-dot ${i === colorIndex ? 'active' : ''}"
+         style="background:${c.fill}"
+         onclick="pickColor(${i})"
+         title="${c.name}">
+    </div>`).join('');
+}
+
+async function pickColor(i) {
+  colorIndex = i;
+  await dbSet('settings', { key: 'colorIndex', value: i });
+  updateColorPicker();
+  updatePlayerMarker();
+}
+
+function updateColorPicker() {
+  document.querySelectorAll('.cp-dot').forEach((el, i) =>
+    el.classList.toggle('active', i === colorIndex));
+}
+
+function updatePlayerMarker() {
+  if (playerMarker) playerMarker.setStyle(playerMarkerStyle());
+}
+
+function playerMarkerStyle() {
+  return {
+    radius: 9,
+    fillColor: pc().fill,
+    color: '#ffffff',
+    weight: 2.5,
+    fillOpacity: 1,
+  };
+}
+
+// ═══════════════════════════════════════════════════════
+// MATH
+// ═══════════════════════════════════════════════════════
+
+function haversine(lat1, lng1, lat2, lng2) {
+  const R    = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLng = (lng2 - lng1) * Math.PI / 180;
+  const a    = Math.sin(dLat/2)**2 +
+               Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLng/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+// Spherical excess (accurate for real-world GPS polygons)
+function computeArea(coords) {
+  const R = 6371000;
+  let area = 0;
+  const n  = coords.length;
+  for (let i = 0; i < n; i++) {
+    const j   = (i + 1) % n;
+    const xi  = coords[i].lng * Math.PI / 180;
+    const xj  = coords[j].lng * Math.PI / 180;
+    const yi  = coords[i].lat * Math.PI / 180;
+    const yj  = coords[j].lat * Math.PI / 180;
+    area += (xj - xi) * (2 + Math.sin(yi) + Math.sin(yj));
+  }
+  return Math.abs(area * R * R / 2);
+}
+
+// ═══════════════════════════════════════════════════════
+// BOOT
+// ═══════════════════════════════════════════════════════
+
+init();
+</script>
+
+<style>
+/* Leaflet tooltip style */
+.turf-tip {
+  background: rgba(10,10,15,0.9) !important;
+  border: 1px solid #1e1e2e !important;
+  border-radius: 4px !important;
+  color: #e0e0f0 !important;
+  font-family: 'Space Mono', monospace !important;
+  font-size: 10px !important;
+  letter-spacing: 1px;
+  padding: 4px 10px !important;
+  box-shadow: none !important;
+}
+.turf-tip::before { display: none !important; }
+</style>
+</body>
+</html>
